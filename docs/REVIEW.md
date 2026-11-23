@@ -76,8 +76,30 @@ and requires the retained review database and model containers.
 
 For repeatable hash-based infrastructure acceptance, run
 `python scripts/verify_deployment.py --keep-running`; its panel uses port 18000.
-Switching embedding models requires a separate database or regenerated vectors,
-even when dimensions match. Changes are tracked on `fix/porter-review-hardening`; the review pull request records remote CI status.
+Changes are tracked on `fix/porter-review-hardening`; the review pull request records remote CI status.
+
+### Switching the Postgres embedding model
+
+On first upgrade, run `python -m porter.embedding_index adopt-current` with
+the exact embedding configuration that generated the existing vectors, while
+older processes are stopped. An empty index binds itself at startup. If the
+old model is unknown, rebuild it with the intended model instead of adopting.
+
+1. With the candidate configuration, run
+   `python -m porter.embedding_index stage` on a trusted host. Use an embedding
+   service permitted to receive the memory text. Encrypted entries are skipped.
+2. Stop all processes that use the database, including independently launched
+   stdio MCP and maintenance commands. Run `stage` again to pick up writes
+   made while staging, then run `python -m porter.embedding_index activate`
+   with the candidate configuration. Activation rejects missing or stale
+   vectors and switches the complete index in one transaction.
+3. Start the services with the candidate configuration. To roll back, repeat
+   the same procedure with the original model. Vectors for unchanged memories
+   are retained when switching from a registered model.
+
+Set `PORTER_EMBEDDING_REVISION` when changing the weights or encoding behind
+an unchanged model name. Keep it consistent across all processes. Take a
+database backup before the first activation.
 
 ## Upstream switching integration (2026-10-19)
 

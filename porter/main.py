@@ -11,12 +11,11 @@ uvicorn's event loop binds the pool to a dead loop and breaks all queries.
 from __future__ import annotations
 
 import asyncio
-import os
 from contextlib import asynccontextmanager, suppress
 
 from .app import create_app
 from .config import repository_kind, settings
-from .embeddings import build_embedder
+from .embeddings import build_embedder_from_settings
 from .oauth_store import InMemoryOAuthStore, PostgresOAuthStore
 from .repositories import InMemoryMemoryRepository, PostgresMemoryRepository
 from .snapshots import InMemorySnapshotStore, PostgresSnapshotStore
@@ -24,17 +23,6 @@ from .snapshots import InMemorySnapshotStore, PostgresSnapshotStore
 
 def _use_postgres() -> bool:
     return repository_kind() == "postgres"
-
-
-def build_embedder_from_settings():
-    # PORTER_EMBEDDER is canonical; EMBEDDER_KIND kept as a legacy alias.
-    kind = os.getenv("PORTER_EMBEDDER", os.getenv("EMBEDDER_KIND", settings.embedder_kind))
-    kwargs: dict = {}
-    if kind == "http":
-        kwargs["base_url"] = settings.embedder_url
-    elif kind == "openai":
-        kwargs["api_key"] = settings.openai_api_key
-    return build_embedder(kind, **kwargs)
 
 
 def build_wiki_from_settings(pool=None):
@@ -61,12 +49,19 @@ async def lifespan(app):
     if _use_postgres():
         from .db import create_pool, run_migrations
         from .e2ee_hub import PostgresEnvelopeStore
+        from .embedding_index import require_active_space
         from .project_handoffs import run_worker
         from .teams import PostgresTeamStore
 
         await run_migrations(settings.database_url)
         pool = await create_pool(settings.database_url)
-        app.state.repo = PostgresMemoryRepository(build_embedder_from_settings(), pool)
+        try:
+            embedder = build_embedder_from_settings()
+            await require_active_space(pool, embedder)
+        except BaseException:
+            await pool.close()
+            raise
+        app.state.repo = PostgresMemoryRepository(embedder, pool)
         app.state.oauth_store = PostgresOAuthStore(pool)
         app.state.snapshot_store = PostgresSnapshotStore(pool)
         app.state.wiki_service = build_wiki_from_settings(pool)

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
@@ -11,6 +12,7 @@ import asyncpg
 import pytest
 
 from porter.db import LEGACY_MIGRATION_NAMES, create_pool, run_migrations
+from porter.embedding_index import activate, describe_space, require_active_space, stage
 from porter.embeddings import HashEmbedder
 from porter.repositories import PostgresMemoryRepository
 from porter.snapshots import (
@@ -94,6 +96,45 @@ async def _verify_native_handoffs(repo, identity):
     assert await search_current(repo, reader, tag, query) == {"results": []}
 
 
+async def _verify_embedding_switch(pool, row):
+    model = HashEmbedder()
+    with pytest.raises(RuntimeError, match="unversioned"):
+        await require_active_space(pool, model)
+    original_space = await require_active_space(pool, model, adopt=True)
+
+    class CandidateEmbedder(HashEmbedder):
+        def embed(self, texts):
+            return [list(reversed(vec)) for vec in super().embed(texts)]
+
+    candidate = CandidateEmbedder()
+    # Describe a second vector space without loading any real model.
+    with patch.dict(os.environ, {"PORTER_EMBEDDING_REVISION": "synthetic-candidate"}):
+        candidate_space = await describe_space(candidate)
+        with pytest.raises(RuntimeError, match="does not match"):
+            await require_active_space(pool, candidate)
+        assert await stage(pool, candidate, candidate_space) == 2
+        assert await stage(pool, candidate, candidate_space) == 0
+        before = await pool.fetchval("SELECT embedding::text FROM memories WHERE id = $1", row.id)
+        old_content = row.content
+        await pool.execute("UPDATE memories SET content = $1 WHERE id = $2", "new content", row.id)
+        with pytest.raises(RuntimeError, match="incomplete or stale"):
+            await activate(pool, candidate_space)
+        assert (
+            await pool.fetchval("SELECT embedding::text FROM memories WHERE id = $1", row.id)
+            == before
+        )
+        await pool.execute("UPDATE memories SET content = $1 WHERE id = $2", old_content, row.id)
+        await activate(pool, candidate_space)
+        assert await require_active_space(pool, candidate) == candidate_space
+        switched = await pool.fetchval("SELECT embedding::text FROM memories WHERE id = $1", row.id)
+        assert switched != before
+    await activate(pool, original_space)
+    assert await require_active_space(pool, model) == original_space
+    assert (
+        await pool.fetchval("SELECT embedding::text FROM memories WHERE id = $1", row.id) == before
+    )
+
+
 def test_persistent_memory_snapshot_and_scoped_sync(tmp_path):
     url = os.getenv("PORTER_TEST_DATABASE_URL")
     if not url:
@@ -128,6 +169,7 @@ def test_persistent_memory_snapshot_and_scoped_sync(tmp_path):
                 assert rec.source["client_id"] == "postgres-test"
                 await repo.approve(rec.id)
                 ids.append(rec.id)
+            await _verify_embedding_switch(pool, rec)
             before_probe = await pool.fetchval(
                 "SELECT last_retrieved_at FROM memories WHERE id = $1", rec.id
             )
@@ -223,7 +265,7 @@ def test_persistent_memory_snapshot_and_scoped_sync(tmp_path):
                     "UPDATE schema_migrations SET name = $1 WHERE name = $2", legacy, canonical
                 )
             assert await run_migrations(isolated_url) == []
-            assert await pool.fetchval("SELECT count(*) FROM schema_migrations") == 15
+            assert await pool.fetchval("SELECT count(*) FROM schema_migrations") == 16
 
             from porter import conflicts, lifecycle, switch, teams
             from porter.e2ee_hub import (

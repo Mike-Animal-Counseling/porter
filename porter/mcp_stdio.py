@@ -23,7 +23,7 @@ log = logging.getLogger("porter.mcp_stdio")
 async def _build_deps():
     from .auth import RevocationCache
     from .config import env_bool, repository_kind, settings
-    from .embeddings import build_embedder
+    from .embeddings import build_embedder_from_settings
     from .llm import build_extractor
     from .mcp_server import MCPDeps
     from .oauth_store import InMemoryOAuthStore, PostgresOAuthStore
@@ -34,19 +34,19 @@ async def _build_deps():
     auth_enabled = env_bool("AUTH_ENABLED", True)
     build_extractor(os.getenv("PORTER_LLM_EXTRACTOR", "stub"))
 
-    embed_kind = os.getenv("PORTER_EMBEDDER", os.getenv("EMBEDDER_KIND", "hash"))
-    kwargs = {}
-    if embed_kind == "http":
-        kwargs["base_url"] = settings.embedder_url
-    elif embed_kind == "openai":
-        kwargs["api_key"] = settings.openai_api_key
-    embedder = build_embedder(embed_kind, **kwargs)
+    embedder = build_embedder_from_settings()
     pool = None
     if kind == "postgres":
         from .db import create_pool, run_migrations
+        from .embedding_index import require_active_space
 
         await run_migrations(settings.database_url)
         pool = await create_pool(settings.database_url)
+        try:
+            await require_active_space(pool, embedder)
+        except BaseException:
+            await pool.close()
+            raise
         repo = PostgresMemoryRepository(embedder, pool)
         store = PostgresOAuthStore(pool)
     else:

@@ -78,6 +78,21 @@ def test_http_embedding_success_preserves_timeout_and_vectors(monkeypatch):
     assert HttpEmbedder("http://embedder.invalid").timeout == 30.0
 
 
+def test_http_embedding_does_not_use_a_different_model_after_binding(monkeypatch):
+    def post(url, **_kwargs):
+        return httpx.Response(
+            200,
+            json={"model": "replacement-model", "vectors": [[0.0, 1.0]]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", post)
+    embedder = HttpEmbedder("http://embedder.invalid", dim=2)
+    embedder.expected_model = "indexed-model"
+    with pytest.raises(EmbeddingUnavailable, match="incompatible model"):
+        embedder.embed_one(PRIVATE)
+
+
 def test_openai_embedding_success_preserves_timeout_and_normalization(monkeypatch):
     received = {}
 

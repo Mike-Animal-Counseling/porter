@@ -96,8 +96,25 @@
 .review-venv/Scripts/python.exe scripts/eval_embeddings.py --embedders hash,http --http-url http://127.0.0.1:18002 --output docs/embedding-eval.2026-10-18.json
 ```
 
-切换 embedding 模型后，既有向量需要重新生成，即使两个模型维数相同也不能混用。
 改动记录保存在 `fix/porter-review-hardening`；远端 CI 状态见修复 PR。
+
+### 切换 PostgreSQL 嵌入模型
+
+首次升级时，先停止旧进程，再用生成现有向量的原始嵌入配置运行
+`python -m porter.embedding_index adopt-current`，登记当前索引。空索引会在启动时
+自动登记。如果无法确认原模型，请用目标模型重建索引。
+
+1. 在可信主机上使用候选模型配置运行 `python -m porter.embedding_index stage`。
+   请选择获准处理记忆原文的嵌入服务。命令会跳过加密条目。
+2. 停止所有使用该数据库的进程，包括独立启动的 stdio MCP 进程和维护命令。
+   再次运行 `stage`，补齐准备期间写入的数据，然后使用候选配置运行
+   `python -m porter.embedding_index activate`。如果向量缺失或已过期，激活会失败。
+   检查通过后，完整索引会在一次事务中切换。
+3. 使用候选模型配置启动服务。如需回滚，改用原模型配置重做上述步骤。从已登记的
+   模型切换时，内容未变的记忆会保留原向量，可在回滚时复用。
+
+模型名称相同但权重或编码方式发生变化时，请更新 `PORTER_EMBEDDING_REVISION`，
+并确保所有进程使用相同的设置。首次激活前请备份数据库。
 
 ## 仓库规范化
 

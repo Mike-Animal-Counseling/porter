@@ -94,6 +94,7 @@ class SentenceTransformerEmbedder(Embedder):
     def __init__(self, model_id: str = MODEL_ID) -> None:
         from sentence_transformers import SentenceTransformer
 
+        self.model_id = model_id
         self._model = SentenceTransformer(model_id)
         self.dim = self._model.get_sentence_embedding_dimension() or EMBEDDING_DIM
 
@@ -125,6 +126,7 @@ class Qwen3Embedder(Embedder):
     def __init__(self, model_id: str = MODEL_ID) -> None:
         from sentence_transformers import SentenceTransformer
 
+        self.model_id = model_id
         self._model = SentenceTransformer(model_id, trust_remote_code=True)
         self.dim = self._model.get_sentence_embedding_dimension() or EMBEDDING_DIM
 
@@ -153,6 +155,7 @@ class HarrierEmbedder(Embedder):
     def __init__(self, model_id: str = MODEL_ID) -> None:
         from sentence_transformers import SentenceTransformer
 
+        self.model_id = model_id
         self._model = SentenceTransformer(model_id, trust_remote_code=True)
         self.dim = self._model.get_sentence_embedding_dimension() or EMBEDDING_DIM
 
@@ -180,6 +183,7 @@ class EmbeddingGemmaEmbedder(Embedder):
     def __init__(self, model_id: str = MODEL_ID) -> None:
         from sentence_transformers import SentenceTransformer
 
+        self.model_id = model_id
         self._model = SentenceTransformer(model_id, trust_remote_code=True)
         self.dim = self._model.get_sentence_embedding_dimension() or EMBEDDING_DIM
 
@@ -232,6 +236,7 @@ class HttpEmbedder(Embedder):
         self.base_url = base_url.rstrip("/")
         self.dim = dim
         self.timeout = timeout
+        self.expected_model: str | None = None
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         data = _embedding_request(
@@ -239,8 +244,28 @@ class HttpEmbedder(Embedder):
             json={"texts": list(texts)},
             timeout=self.timeout,
         )
-        self.model_id = data.get("model", "unknown")
-        return data["vectors"]
+        model = data.get("model")
+        vectors = data.get("vectors")
+        if (
+            not isinstance(model, str)
+            or not model
+            or (self.expected_model is not None and model != self.expected_model)
+            or not isinstance(vectors, list)
+            or len(vectors) != len(texts)
+            or any(
+                not isinstance(vector, list)
+                or len(vector) != self.dim
+                or any(
+                    type(value) not in (int, float) or not math.isfinite(value) for value in vector
+                )
+                for vector in vectors
+            )
+        ):
+            raise EmbeddingUnavailable(
+                "Embedding service returned an incompatible model or vector size."
+            )
+        self.model_id = model
+        return vectors
 
 
 class OpenAIEmbedder(Embedder):
@@ -296,3 +321,16 @@ def build_embedder(kind: str, **kwargs) -> Embedder:
     if kind not in kinds:
         raise ValueError(f"unknown embedder kind: {kind} (choose from {sorted(kinds)})")
     return kinds[kind](**kwargs)
+
+
+def build_embedder_from_settings() -> Embedder:
+    import os
+
+    from .config import settings
+
+    kind = os.getenv("PORTER_EMBEDDER", os.getenv("EMBEDDER_KIND", settings.embedder_kind))
+    if kind == "http":
+        return build_embedder(kind, base_url=settings.embedder_url)
+    if kind == "openai":
+        return build_embedder(kind, api_key=settings.openai_api_key)
+    return build_embedder(kind)

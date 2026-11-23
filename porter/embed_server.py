@@ -31,7 +31,7 @@ def create_embed_server(kind: str = "sentence-transformer", **kwargs) -> FastAPI
     @app.post("/embed", response_model=EmbedResponse)
     def embed(body: EmbedRequest):
         vectors = embedder.embed(body.texts)
-        model = getattr(embedder, "MODEL_ID", kind)
+        model = getattr(embedder, "model_id", getattr(embedder, "MODEL_ID", kind))
         return EmbedResponse(vectors=vectors, dim=embedder.dim, model=model)
 
     @app.get("/healthz")
