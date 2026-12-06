@@ -1,7 +1,7 @@
 # Model extras verified with BGE-M3 on CPU, 2026-10-20.
 # Use alongside requirements-lock.txt; torch local builds may vary by platform.
 cloudpickle==3.1.2
-filelock==4.2.5
+filelock==4.3.0
 fsspec==2026.9.0
 hf-xet==1.8.0
 huggingface_hub==1.33.0
