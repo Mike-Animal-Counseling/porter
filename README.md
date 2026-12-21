@@ -3,6 +3,8 @@
   <h1>Porter</h1>
   <p><strong>Carry project context between AI coding tools.</strong></p>
   <p><a href="#quickstart"><strong>Quickstart</strong></a> · <a href="#architecture">Architecture</a> · <a href="README.zh-CN.md">中文</a></p>
+  <p><img src="assets/porter-agent-relay.webp" width="760" alt="An animated task moves through Porter between Codex, Claude Code, Antigravity and DeepSeek Harness while progress updates reach all four tools."></p>
+  <p><em>Concept demo of automatic task handoffs and shared progress across coding agents.</em></p>
 </div>
 
 **Self-hosted alpha** · Python 3.12+ · FastAPI · PostgreSQL + pgvector

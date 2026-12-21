@@ -3,6 +3,8 @@
   <h1>Porter</h1>
   <p><strong>在 AI 编程工具之间共享项目上下文。</strong></p>
   <p><a href="#快速开始"><strong>快速开始</strong></a> · <a href="#架构">架构</a> · <a href="README.md">English</a></p>
+  <p><img src="assets/porter-agent-relay.webp" width="760" alt="任务经由 Porter 在 Codex、Claude Code、Antigravity 和 DeepSeek Harness 之间接力，四个工具同步更新进度。"></p>
+  <p><em>概念演示，展示多个编程助手自动接力和同步进度的设想。</em></p>
 </div>
 
 **自托管 Alpha** · Python 3.12+ · FastAPI · PostgreSQL + pgvector
