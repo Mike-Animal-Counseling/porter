@@ -1,5 +1,5 @@
 # Optional local embedding and ML triage backends.
 sentence-transformers>=6.2.0
-transformers>=5.22.1
+transformers>=5.25.0
 torch>=2.15.0
 scikit-learn>=1.4
