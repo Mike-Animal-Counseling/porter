@@ -26,6 +26,6 @@ threadpoolctl==3.7.0
 tokenizers==0.23.3
 torch==2.15.0
 tqdm==4.70.1
-transformers==5.22.1
+transformers==5.25.0
 typer==0.27.3
 uvloop==0.23.0
